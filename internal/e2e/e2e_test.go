@@ -150,6 +150,69 @@ func TestYAMLToDryRunLinkHistoryAndRepeat(t *testing.T) {
 	}
 }
 
+func TestSubprocessForceReplacesAndReportsDestinations(t *testing.T) {
+	f := testutil.NewFixture(t)
+	binary := buildFixtureCLI(t, f)
+	fixtureFile(t, f, "repository.yml", "config/alma/repository.yml")
+	f.WriteFile(t, "repository/mod/.alma.yml", "platforms: [{platform: default, links: [{source: file, target: conflict}, {source: folder, target: dir-link}]}]\n")
+	source := f.WriteFile(t, "repository/mod/file", "payload")
+	probe := filepath.Join(f.Temp, "probe")
+	if err := os.Symlink(source, probe); err != nil {
+		t.Skipf("symlink creation unavailable: %v", err)
+	}
+	if err := os.Remove(probe); err != nil {
+		t.Fatal(err)
+	}
+	directory := filepath.Join(f.Repository, "mod", "folder")
+	f.WriteFile(t, "repository/mod/folder/child", "child")
+	conflict := f.WriteFile(t, "target/conflict", "keep")
+	dirLink := filepath.Join(f.Target, "dir-link")
+	kept := f.WriteFile(t, "target/dir-link/kept", "keep")
+
+	if output := invoke(t, f, binary, "link", "fixtures", "mod"); strings.Count(output, "Item already exists:") != 2 {
+		t.Fatalf("plain conflicts: %q", output)
+	}
+	force := invoke(t, f, binary, "link", "fixtures", "mod", "--force")
+	if !strings.Contains(force, "Overwritten file: '"+source+"' '"+conflict+"'") {
+		t.Fatalf("force did not report the replaced file: %q", force)
+	}
+	if !strings.Contains(force, "Item already exists: "+dirLink) {
+		t.Fatalf("force replaced a directory: %q", force)
+	}
+	if linked, err := os.Readlink(conflict); err != nil || linked != source {
+		t.Fatalf("conflict not replaced: %q, %v", linked, err)
+	}
+	if data, err := os.ReadFile(kept); err != nil || string(data) != "keep" {
+		t.Fatalf("force removed directory contents: %q, %v", data, err)
+	}
+	forced := invoke(t, f, binary, "link", "fixtures", "mod", "--force-dirs")
+	if !strings.Contains(forced, "Overwritten directory: '"+directory+"' '"+dirLink+"'") {
+		t.Fatalf("force-dirs did not report the replaced directory: %q", forced)
+	}
+	if linked, err := os.Readlink(dirLink); err != nil || linked != directory {
+		t.Fatalf("directory not replaced: %q, %v", linked, err)
+	}
+	if _, err := os.Lstat(kept); !os.IsNotExist(err) {
+		t.Fatalf("replaced directory kept its contents: %v", err)
+	}
+	recordFile, err := history.File(filepath.Join(f.DataBase, "alma"), filepath.Join(f.Repository, "mod"), f.Target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(recordFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var record history.Record
+	if err := yaml.Unmarshal(data, &record); err != nil || len(record.Destinations) != 2 {
+		t.Fatalf("replacement history: %+v, %v", record, err)
+	}
+	repeat := invoke(t, f, binary, "link", "fixtures", "mod", "--force-dirs")
+	if strings.Count(repeat, "Already linked: '") != 2 || strings.Contains(repeat, "Overwritten") {
+		t.Fatalf("repeated force-dirs run: %q", repeat)
+	}
+}
+
 func TestSubprocessQuotedHomeTarget(t *testing.T) {
 	f := testutil.NewFixture(t)
 	fixtureFile(t, f, "repository.yml", "config/alma/repository.yml")

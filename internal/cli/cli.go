@@ -16,7 +16,7 @@ var commands = map[string]bool{
 // Invocation contains the parsed arguments needed by future command handlers.
 type Invocation struct {
 	Command, Repository, Module, Helper string
-	DryRun, LinkHelp                    bool
+	DryRun, Force, ForceDirs, LinkHelp  bool
 }
 
 // Parse selects a case-sensitive command. Only module commands and info discard
@@ -44,6 +44,8 @@ func Parse(args []string) (Invocation, error) {
 			if strings.HasPrefix(arg, "-") {
 				if name == "link" {
 					inv.DryRun = inv.DryRun || arg == "-d" || arg == "--dry-run"
+					inv.Force = inv.Force || arg == "-f" || arg == "--force"
+					inv.ForceDirs = inv.ForceDirs || arg == "--force-dirs"
 					inv.LinkHelp = inv.LinkHelp || arg == "--help"
 				}
 				continue

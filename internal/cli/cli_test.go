@@ -30,6 +30,11 @@ func TestParse(t *testing.T) {
 		{"two positions", []string{"install", "-x", "dotfiles", "shell/fish", "extra"}, Invocation{Command: "install", Repository: "dotfiles", Module: "shell/fish"}, ""},
 		{"one position", []string{"configure", "fish"}, Invocation{Command: "configure", Module: "fish"}, ""},
 		{"link flags", []string{"link", "repo", "mod", "-d", "--dry-run", "ignored"}, Invocation{Command: "link", Repository: "repo", Module: "mod", DryRun: true}, ""},
+		{"link force", []string{"link", "repo", "mod", "-f"}, Invocation{Command: "link", Repository: "repo", Module: "mod", Force: true}, ""},
+		{"link force long", []string{"link", "repo", "mod", "--force"}, Invocation{Command: "link", Repository: "repo", Module: "mod", Force: true}, ""},
+		{"link force dirs", []string{"link", "repo", "mod", "--force-dirs"}, Invocation{Command: "link", Repository: "repo", Module: "mod", ForceDirs: true}, ""},
+		{"link force dirs is not a module", []string{"link", "--force-dirs"}, Invocation{}, "No module specified"},
+		{"link force with dry run", []string{"link", "repo", "mod", "-d", "--force", "--force-dirs", "ignored"}, Invocation{Command: "link", Repository: "repo", Module: "mod", DryRun: true, Force: true, ForceDirs: true}, ""},
 		{"info general", []string{"info", "-x"}, Invocation{Command: "info"}, ""},
 		{"info two positions", []string{"info", "-h", "repo", "mod", "ignored"}, Invocation{Command: "info", Repository: "repo", Module: "mod"}, ""},
 		{"ls preserves flags", []string{"ls", "-h", "ignored"}, Invocation{Command: "ls", Repository: "-h"}, ""},
@@ -67,7 +72,7 @@ func TestRun(t *testing.T) {
 		{"no command", nil, "No command was given\n", 1},
 		{"unknown", []string{"HELP"}, "Invalid command: HELP\n", 1},
 		{"missing module", []string{"link", "-d"}, "No module specified\n", 1},
-		{"link help", []string{"link", "--help"}, "Usage: alma link [repository] <module> [-d|--dry-run]\n", 0},
+		{"link help", []string{"link", "--help"}, "Usage: alma link [repository] <module> [-d|--dry-run] [-f|--force] [--force-dirs]\n", 0},
 		{"unsupported unlink", []string{"unlink"}, "unlink is unsupported; no files were removed\n", 1},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

@@ -90,6 +90,8 @@ alma info fixtures mod        # resolved module settings/destinations
 alma readme fixtures mod      # first README.md, README.txt, README; literal text
 alma link fixtures mod -d     # same as --dry-run; no filesystem writes
 alma link fixtures mod        # real symlinks and Go history
+alma link fixtures mod -f     # same as --force; replaces existing file and link destinations
+alma link fixtures mod --force-dirs  # also replaces directories, deleting their contents
 alma install fixtures mod     # ONLY when its trusted YAML command is intended
 alma configure fixtures mod   # ONLY when its trusted YAML command is intended
 alma diag list                # diagnostic helper names
@@ -116,11 +118,27 @@ A dry run shows candidates and existing-target conflicts without making
 links, target directories, app-data, or history. Real linking preserves
 existing destinations (including broken symlinks) and reports skips; it
 rejects distinct sources targeting the same final destination **before any
-write**. If an individual link fails, later candidates still run, successful
-links are recorded, and the command exits nonzero—there is no rollback.
+write**. Before any write, every link run—dry runs included—also stops when a
+planned destination **is the module directory, lies inside it, or contains it**,
+because such a plan would link the module onto itself or delete it while
+replacing a directory. If an individual link fails, later candidates still run,
+successful links are recorded, and the command exits nonzero—there is no
+rollback.
 New YAML link history lives under `<app-data>/alma/history-v1/`; legacy
 `moduleHashes.txt` and legacy hash records are neither read nor changed.
 Go history is not a supported unlink mechanism.
+
+`--force` (`-f`) replaces a destination that is an existing regular file,
+symbolic link, or broken symlink instead of skipping it, and reports each one as
+`Overwritten file:`, `Overwritten symlink:`, or `Overwritten directory:` so a
+replacement never looks like an ordinary `Linking:` line. A symbolic link that
+already points at the planned source is left untouched and reported as
+`Already linked:`. Directories are still preserved under `--force`:
+`--force-dirs` (long form only, implies `--force`) replaces them too and
+**deletes their contents**. Only the final path component of a destination is
+ever removed, a dry run previews the same actions without removing anything,
+and replaced destinations are recorded in Go history like newly created links.
+Nothing is backed up, and `unlink` cannot roll a replacement back.
 
 ## Environment and supported platforms
 
@@ -216,9 +234,14 @@ See the [coverage audit](docs/coverage.md) for scenario-to-test references.
 4. Check `alma ls`, `info`, and `readme`; preview each module with
    `alma link <repo> <module> --dry-run`. Confirm absolute and quoted home
    targets, nested mappings, exclusions, README policy, and any collisions.
+   Preview replacements with `--dry-run --force` and `--dry-run --force-dirs`
+   before ever using them for real.
 5. Only within the disposable fixture, run real `link`; inspect created
    symlinks and Go history, then repeat to confirm conflicts preserve existing
-   destinations. Do **not** run copied install/configure scripts.
+   destinations. Use `--force` and `--force-dirs` only against fixture
+   destinations: they delete what they replace, nothing is backed up, and
+   `unlink` cannot roll a replacement back. Do **not** run copied
+   install/configure scripts.
 6. Obtain separate, explicit authorization and a backup/rollback plan before
    any actual home-directory rollout. `unlink` cannot provide rollback.
 

@@ -41,6 +41,49 @@ test "$(find "$sandbox/data/alma/history-v1" -name '*.yml' | wc -l)" -eq 1
 repeat=$(run link fixtures mod)
 printf '%s\n' "$repeat"
 test "$(printf '%s\n' "$repeat" | grep -c 'Item already exists:')" -eq 3
+# Force replaces files and symbolic links, but never a directory: that needs
+# --force-dirs. Replacements are reported apart from ordinary links.
+rm "$sandbox/target/unmapped"
+printf 'local content\n' > "$sandbox/target/unmapped"
+rm "$sandbox/target/renamed/config"
+ln -s "$sandbox/repository/mod/unmapped" "$sandbox/target/renamed/config"
+rm "$sandbox/target/mapped-folder"
+mkdir -p "$sandbox/target/mapped-folder"
+printf 'stale\n' > "$sandbox/target/mapped-folder/stale"
+conflicted=$(run link fixtures mod)
+test "$(printf '%s\n' "$conflicted" | grep -c 'Item already exists:')" -eq 3
+test "$(cat "$sandbox/target/unmapped")" = 'local content'
+test -f "$sandbox/target/mapped-folder/stale"
+forced=$(run link fixtures mod --force)
+printf '%s\n' "$forced"
+test "$(printf '%s\n' "$forced" | grep -c 'Overwritten file:')" -eq 1
+test "$(printf '%s\n' "$forced" | grep -c 'Overwritten symlink:')" -eq 1
+test "$(printf '%s\n' "$forced" | grep -c 'Item already exists:')" -eq 1
+test -L "$sandbox/target/unmapped"
+test -L "$sandbox/target/renamed/config"
+test -f "$sandbox/target/mapped-folder/stale"
+forcedirs=$(run link fixtures mod --force-dirs)
+printf '%s\n' "$forcedirs"
+test "$(printf '%s\n' "$forcedirs" | grep -c 'Overwritten directory:')" -eq 1
+test "$(printf '%s\n' "$forcedirs" | grep -c 'Already linked:')" -eq 2
+test -L "$sandbox/target/mapped-folder"
+test ! -e "$sandbox/target/mapped-folder/stale"
+already=$(run link fixtures mod --force)
+test "$(printf '%s\n' "$already" | grep -c 'Already linked:')" -eq 3
+test "$(printf '%s\n' "$already" | grep -c 'Overwritten' || true)" -eq 0
+# A destination inside its own module stops the whole run before any write.
+mkdir -p "$sandbox/repository/guard"
+printf 'platforms:\n  - platform: default\n    links:\n      - {source: file, target: "%s/file-link"}\n' "$sandbox/repository/guard" > "$sandbox/repository/guard/.alma.yml"
+printf 'guard payload\n' > "$sandbox/repository/guard/file"
+if run link fixtures guard --force-dirs > "$sandbox/guard.out" 2>&1; then
+  echo 'overlapping destination accepted' >&2
+  cat "$sandbox/guard.out" >&2
+  exit 1
+fi
+grep -q 'overlaps module source' "$sandbox/guard.out"
+test "$(cat "$sandbox/repository/guard/file")" = 'guard payload'
+test ! -e "$sandbox/repository/guard/file-link"
+test ! -e "$sandbox/target/file-link"
 # A quoted home-only YAML target stays inside the disposable home.
 mkdir -p "$sandbox/repository/home-mod"
 printf 'platforms:\n  - platform: default\n    target: "~"\n    links:\n      - {source: "space file", target: "space dir/file"}\n' > "$sandbox/repository/home-mod/.alma.yml"

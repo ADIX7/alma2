@@ -96,6 +96,32 @@ func TestSubprocessPartialFailurePersistsOnlySuccess(t *testing.T) {
 	}
 }
 
+func TestSubprocessForceStopsWhenDestinationOverlapsModuleSource(t *testing.T) {
+	f := testutil.NewFixture(t)
+	binary := buildFixtureCLI(t, f)
+	fixtureFile(t, f, "repository.yml", "config/alma/repository.yml")
+	inside := filepath.ToSlash(filepath.Join(f.Repository, "mod", "inside"))
+	f.WriteFile(t, "repository/mod/.alma.yml", "platforms: [{platform: default, links: [{source: a, target: '"+inside+"'}, {source: b, target: 'good'}]}]\n")
+	moduleFile := f.WriteFile(t, "repository/mod/a", "a")
+	f.WriteFile(t, "repository/mod/b", "b")
+	for _, args := range [][]string{
+		{"link", "fixtures", "mod", "-d"},
+		{"link", "fixtures", "mod"},
+		{"link", "fixtures", "mod", "--force"},
+		{"link", "fixtures", "mod", "--force-dirs"},
+	} {
+		rejected(t, f, binary, "overlaps module source", args...)
+		for _, path := range []string{filepath.Join(f.Target, "good"), filepath.Join(f.Repository, "mod", "inside"), filepath.Join(f.DataBase, "alma")} {
+			if _, err := os.Lstat(path); !os.IsNotExist(err) {
+				t.Fatalf("%v wrote %q before stopping: %v", args, path, err)
+			}
+		}
+		if data, err := os.ReadFile(moduleFile); err != nil || string(data) != "a" {
+			t.Fatalf("%v changed the module source: %q, %v", args, data, err)
+		}
+	}
+}
+
 func TestSubprocessCommandRestrictionsAndUnlink(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("fake sh subprocess test requires Linux")

@@ -128,6 +128,58 @@ func TestPlanCollisionOnlyAfterExclusions(t *testing.T) {
 	}
 }
 
+func TestPlanRejectsDestinationsThatOverlapModuleSource(t *testing.T) {
+	f := testutil.NewFixture(t)
+	root := filepath.Join(f.Repository, "mod")
+	f.WriteFile(t, "repository/mod/file", "payload")
+	f.WriteFile(t, "repository/mod/folder/child", "payload")
+	paths := pathresolve.Resolver{OS: "linux"}
+	for _, tc := range []struct {
+		name   string
+		target string
+	}{
+		{"inside the module", filepath.Join(root, "linked")},
+		{"nested inside the module", filepath.Join(root, "sub", "linked")},
+		{"the module itself", root},
+		{"the mapped directory itself", filepath.Join(root, "folder")},
+		{"a directory containing the module", f.Repository},
+		{"an ancestor of the module", f.Root},
+	} {
+		settings := config.Settings{Available: true, Links: []config.Link{{Source: "file", Target: tc.target}}}
+		candidates, err := Plan(root, f.Target, settings, paths)
+		if err == nil || candidates != nil || !strings.Contains(err.Error(), "overlaps module source") {
+			t.Fatalf("%s: destination %q accepted: %+v, %v", tc.name, tc.target, candidates, err)
+		}
+		if !strings.Contains(err.Error(), tc.target) || !strings.Contains(err.Error(), root) {
+			t.Fatalf("%s: overlap error lacks paths: %v", tc.name, err)
+		}
+	}
+	for _, target := range []string{filepath.Join(f.Repository, "mod-extra"), filepath.Join(f.Target, "mod"), f.Target} {
+		settings := config.Settings{Available: true, Links: []config.Link{{Source: "file", Target: target}}}
+		got, err := Plan(root, f.Target, settings, paths)
+		if err != nil {
+			t.Fatalf("unrelated destination %q rejected: %v", target, err)
+		}
+		planned := false
+		for _, candidate := range got {
+			if candidate.Target == target {
+				planned = true
+			}
+			if strings.HasPrefix(candidate.Target, root+string(filepath.Separator)) || candidate.Target == root {
+				t.Fatalf("unrelated plan wrote inside the module: %+v", candidate)
+			}
+		}
+		if !planned {
+			t.Fatalf("unrelated destination %q was not planned: %+v", target, got)
+		}
+	}
+	for _, path := range []string{filepath.Join(root, "linked"), filepath.Join(f.Repository, "mod-extra"), filepath.Join(f.DataBase, "alma")} {
+		if _, err := os.Lstat(path); !os.IsNotExist(err) {
+			t.Fatalf("rejected plan wrote %q: %v", path, err)
+		}
+	}
+}
+
 func TestPlanUnavailableAndInvalidExclusion(t *testing.T) {
 	f := testutil.NewFixture(t)
 	root := filepath.Join(f.Repository, "mod")

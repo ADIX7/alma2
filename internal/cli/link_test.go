@@ -273,6 +273,169 @@ func TestLinkEmptyHistoryDryRunAndPersistenceFailure(t *testing.T) {
 	}
 }
 
+func TestLinkForcePreviewsAndReplacesExistingDestinations(t *testing.T) {
+	f := linkFixture(t)
+	f.WriteFile(t, "repository/mod/.alma.yml", "platforms: [{platform: default, links: [{source: folder, target: folder-link}]}]\n")
+	f.WriteFile(t, "repository/mod/file", "payload")
+	f.WriteFile(t, "repository/mod/folder/child", "child")
+	fileSource := filepath.Join(f.Repository, "mod", "file")
+	directorySource := filepath.Join(f.Repository, "mod", "folder")
+	fileTarget := f.WriteFile(t, "target/file", "keep")
+	foreign := f.WriteFile(t, "target/other", "other")
+	linkTarget := filepath.Join(f.Target, "folder-link")
+	if err := os.Symlink(foreign, linkTarget); err != nil {
+		t.Skipf("symlink creation unavailable: %v", err)
+	}
+	replacements := []struct{ line, path string }{
+		{"Overwritten file: '" + fileSource + "' '" + fileTarget + "'", fileTarget},
+		{"Overwritten symlink: '" + directorySource + "' '" + linkTarget + "'", linkTarget},
+	}
+	linkedTo := map[string]string{fileTarget: fileSource, linkTarget: directorySource}
+	status, output := runFixtureCLI(t, f, "link", "fixtures", "mod", "-d", "--force")
+	if status != 0 {
+		t.Fatalf("force dry run: %d %q", status, output)
+	}
+	for _, replacement := range replacements {
+		if !strings.Contains(output, replacement.line) {
+			t.Fatalf("force dry run missing %q in %q", replacement.line, output)
+		}
+	}
+	if strings.Contains(output, "Linking:") || strings.Contains(output, "Item already exists:") {
+		t.Fatalf("force dry run misreported replacements: %q", output)
+	}
+	if content, err := os.ReadFile(fileTarget); err != nil || string(content) != "keep" {
+		t.Fatalf("force dry run replaced a file: %q, %v", content, err)
+	}
+	if linked, err := os.Readlink(linkTarget); err != nil || linked != foreign {
+		t.Fatalf("force dry run replaced a link: %q, %v", linked, err)
+	}
+	if _, err := os.Lstat(filepath.Join(f.DataBase, "alma")); !os.IsNotExist(err) {
+		t.Fatalf("force dry run wrote app data: %v", err)
+	}
+
+	status, output = runFixtureCLI(t, f, "link", "fixtures", "mod", "--force")
+	if status != 0 {
+		t.Fatalf("force run: %d %q", status, output)
+	}
+	for _, replacement := range replacements {
+		if !strings.Contains(output, replacement.line) {
+			t.Fatalf("force run missing %q in %q", replacement.line, output)
+		}
+	}
+	if strings.Contains(output, "Linking:") || strings.Contains(output, "Item already exists:") {
+		t.Fatalf("force run reported a replacement as an ordinary link: %q", output)
+	}
+	for target, source := range linkedTo {
+		linked, err := os.Readlink(target)
+		if err != nil || linked != source {
+			t.Fatalf("destination %q not replaced by a link to %q: %q, %v", target, source, linked, err)
+		}
+	}
+	record := loadCLIHistory(t, f, "mod")
+	if len(record.Destinations) != 2 {
+		t.Fatalf("replacements not recorded: %+v", record)
+	}
+
+	status, output = runFixtureCLI(t, f, "link", "fixtures", "mod", "--force")
+	if status != 0 || strings.Count(output, "Already linked: '") != 2 ||
+		strings.Contains(output, "Overwritten") || strings.Contains(output, "Linking:") ||
+		strings.Contains(output, "Item already exists:") {
+		t.Fatalf("repeated force run: %d %q", status, output)
+	}
+	for target, source := range linkedTo {
+		if linked, err := os.Readlink(target); err != nil || linked != source {
+			t.Fatalf("repeated force run changed %q: %q, %v", target, linked, err)
+		}
+	}
+	if got := loadCLIHistory(t, f, "mod"); len(got.Destinations) != 2 {
+		t.Fatalf("repeated force run history: %+v", got)
+	}
+	status, output = runFixtureCLI(t, f, "link", "fixtures", "mod")
+	if status != 0 || strings.Count(output, "Item already exists: ") != 2 {
+		t.Fatalf("plain repeat run: %d %q", status, output)
+	}
+}
+
+func TestLinkForceDirsIsolatesDirectoryDestinations(t *testing.T) {
+	f := linkFixture(t)
+	f.WriteFile(t, "repository/mod/.alma.yml", "platforms: [{platform: default, links: [{source: folder, target: folder-link}]}]\n")
+	f.WriteFile(t, "repository/mod/folder/child", "child")
+	directorySource := filepath.Join(f.Repository, "mod", "folder")
+	probe := filepath.Join(f.Temp, "probe")
+	if err := os.Symlink(directorySource, probe); err != nil {
+		t.Skipf("symlink creation unavailable: %v", err)
+	}
+	if err := os.Remove(probe); err != nil {
+		t.Fatal(err)
+	}
+	directory := filepath.Join(f.Target, "folder-link")
+	kept := f.WriteFile(t, "target/folder-link/kept", "keep")
+	status, output := runFixtureCLI(t, f, "link", "fixtures", "mod", "-d", "--force-dirs")
+	if status != 0 || !strings.Contains(output, "Overwritten directory: '"+directorySource+"' '"+directory+"'") {
+		t.Fatalf("force-dirs dry run: %d %q", status, output)
+	}
+	if content, err := os.ReadFile(kept); err != nil || string(content) != "keep" {
+		t.Fatalf("force-dirs dry run replaced a directory: %q, %v", content, err)
+	}
+	if _, err := os.Lstat(filepath.Join(f.DataBase, "alma")); !os.IsNotExist(err) {
+		t.Fatalf("force-dirs dry run wrote app data: %v", err)
+	}
+	for _, args := range [][]string{
+		{"link", "fixtures", "mod"},
+		{"link", "fixtures", "mod", "--force"},
+		{"link", "fixtures", "mod", "-d", "--force"},
+	} {
+		status, output := runFixtureCLI(t, f, args...)
+		if status != 0 || !strings.Contains(output, "Item already exists: "+directory) {
+			t.Fatalf("%v accepted a directory destination: %d %q", args, status, output)
+		}
+		if content, err := os.ReadFile(kept); err != nil || string(content) != "keep" {
+			t.Fatalf("%v removed directory contents: %q, %v", args, content, err)
+		}
+	}
+	status, output = runFixtureCLI(t, f, "link", "fixtures", "mod", "--force-dirs")
+	if status != 0 || !strings.Contains(output, "Overwritten directory: '"+directorySource+"' '"+directory+"'") {
+		t.Fatalf("force-dirs run: %d %q", status, output)
+	}
+	info, err := os.Lstat(directory)
+	if err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("directory destination not replaced: %v", err)
+	}
+	if linked, err := os.Readlink(directory); err != nil || linked != directorySource {
+		t.Fatalf("replaced directory link: %q, %v", linked, err)
+	}
+	if _, err := os.Lstat(kept); !os.IsNotExist(err) {
+		t.Fatalf("replaced directory kept its contents: %v", err)
+	}
+	if got := loadCLIHistory(t, f, "mod"); len(got.Destinations) != 1 || got.Destinations[0] != directory {
+		t.Fatalf("force-dirs history: %+v", got)
+	}
+}
+
+func TestLinkStopsWhenADestinationOverlapsTheModuleSource(t *testing.T) {
+	f := linkFixture(t)
+	inside := filepath.ToSlash(filepath.Join(f.Repository, "mod", "inside"))
+	f.WriteFile(t, "repository/mod/.alma.yml", fmt.Sprintf("platforms: [{platform: default, links: [{source: file, target: '%s'}, {source: other, target: 'ok'}]}]\n", inside))
+	f.WriteFile(t, "repository/mod/file", "payload")
+	f.WriteFile(t, "repository/mod/other", "payload")
+	for _, args := range [][]string{
+		{"link", "fixtures", "mod", "-d"},
+		{"link", "fixtures", "mod"},
+		{"link", "fixtures", "mod", "--force"},
+		{"link", "fixtures", "mod", "--force-dirs"},
+	} {
+		status, output := runFixtureCLI(t, f, args...)
+		if status == 0 || !strings.Contains(output, "overlaps module source") {
+			t.Fatalf("%v accepted a destination inside the module: %d %q", args, status, output)
+		}
+		for _, path := range []string{filepath.Join(f.Target, "ok"), filepath.Join(f.Repository, "mod", "inside"), filepath.Join(f.DataBase, "alma")} {
+			if _, err := os.Lstat(path); !os.IsNotExist(err) {
+				t.Fatalf("%v wrote %q before stopping: %v", args, path, err)
+			}
+		}
+	}
+}
+
 func loadCLIHistory(t *testing.T, f *testutil.Fixture, moduleName string) history.Record {
 	t.Helper()
 	recordFile, err := history.File(filepath.Join(f.DataBase, "alma"), filepath.Join(f.Repository, moduleName), f.Target)

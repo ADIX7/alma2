@@ -17,7 +17,7 @@ import (
 
 func runLink(inv Invocation, stdout io.Writer) int {
 	if inv.LinkHelp {
-		fmt.Fprintln(stdout, "Usage: alma link [repository] <module> [-d|--dry-run]")
+		fmt.Fprintln(stdout, "Usage: alma link [repository] <module> [-d|--dry-run] [-f|--force] [--force-dirs]")
 		return 0
 	}
 	cwd, err := os.Getwd()
@@ -52,12 +52,13 @@ func runLink(inv Invocation, stdout io.Writer) int {
 		fmt.Fprintln(stdout, "No links to create.")
 		return 0
 	}
+	opts := linkapply.Options{Force: inv.Force, ForceDirs: inv.ForceDirs}
 	if !inv.DryRun {
 		if err := dirs.Prepare(false); err != nil {
 			fmt.Fprintln(stdout, err)
 			return 1
 		}
-		created, applyErr := linkapply.Apply(candidates, stdout)
+		created, applyErr := linkapply.Apply(candidates, opts, stdout)
 		saveErr := history.Save(dirs.AppDataRoot, module.SourceDir, module.TargetDir, created)
 		if saveErr != nil {
 			fmt.Fprintf(stdout, "save link history: %v\n", saveErr)
@@ -67,17 +68,22 @@ func runLink(inv Invocation, stdout io.Writer) int {
 		}
 		return 0
 	}
-	fmt.Fprintln(stdout, "Dry run. No links will be created. The following links would be created:")
+	fmt.Fprintln(stdout, "Dry run. No links will be created. The following actions would be taken:")
 	for _, candidate := range candidates {
-		_, err := os.Lstat(candidate.Target)
-		switch {
-		case err == nil:
-			fmt.Fprintf(stdout, "Item already exists: %s\n", candidate.Target)
-		case os.IsNotExist(err):
-			fmt.Fprintf(stdout, "Linking: '%s' '%s'\n", candidate.Source, candidate.Target)
-		default:
+		outcome, err := linkapply.Inspect(candidate, opts)
+		if err != nil {
 			fmt.Fprintf(stdout, "inspect destination %q: %v\n", candidate.Target, err)
 			return 1
+		}
+		switch outcome.Action {
+		case linkapply.ActionCreate:
+			fmt.Fprintf(stdout, "Linking: '%s' '%s'\n", candidate.Source, candidate.Target)
+		case linkapply.ActionOverwrite:
+			fmt.Fprintf(stdout, "Overwritten %s: '%s' '%s'\n", outcome.Kind, candidate.Source, candidate.Target)
+		case linkapply.ActionAlreadyLinked:
+			fmt.Fprintf(stdout, "Already linked: '%s' '%s'\n", candidate.Source, candidate.Target)
+		case linkapply.ActionPreserve:
+			fmt.Fprintf(stdout, "Item already exists: %s\n", candidate.Target)
 		}
 	}
 	return 0
