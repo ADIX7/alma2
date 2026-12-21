@@ -142,7 +142,7 @@ func TestPlanRejectsDestinationsThatOverlapModuleSource(t *testing.T) {
 	root := filepath.Join(f.Repository, "mod")
 	f.WriteFile(t, "repository/mod/file", "payload")
 	f.WriteFile(t, "repository/mod/folder/child", "payload")
-	paths := pathresolve.Resolver{OS: "linux"}
+	paths := pathresolve.Resolver{OS: runtime.GOOS} // RUNNER~1 short names need native OS mode
 	for _, tc := range []struct {
 		name   string
 		target string
