@@ -47,6 +47,41 @@ func TestLoadInstallForms(t *testing.T) {
 	}
 }
 
+func TestLoadInstallPrerelease(t *testing.T) {
+	module := loadModuleYAML(t, `platforms:
+  - platform: default
+    install:
+      repo: owner/tool
+  - platform: linux-alpine
+    install:
+      prerelease: true
+  - platform: windows-x64
+    install:
+      prerelease: false
+`)
+	base, err := Select(module, "linux-x64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if base.Install.App.Prerelease != nil {
+		t.Fatalf("unset prerelease must stay nil: %+v", base.Install.App)
+	}
+	alpine, err := Select(module, "linux-alpine-x64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if alpine.Install.App.Prerelease == nil || !*alpine.Install.App.Prerelease {
+		t.Fatalf("prerelease not merged: %+v", alpine.Install.App)
+	}
+	windows, err := Select(module, "windows-x64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if windows.Install.App.Prerelease == nil || *windows.Install.App.Prerelease {
+		t.Fatalf("explicit false must be present and false: %+v", windows.Install.App)
+	}
+}
+
 func TestInvalidInstallYAML(t *testing.T) {
 	cases := []struct{ name, yaml, message string }{
 		{"unknown app field", "platforms: [{platform: default, install: {repo: a/b, typo: 1}}]\n", "install field typo not found"},
@@ -56,6 +91,8 @@ func TestInvalidInstallYAML(t *testing.T) {
 		{"numeric binaries", "platforms: [{platform: default, install: {repo: a/b, binaries: [1]}}]\n", "must be strings"},
 		{"sequence install", "platforms: [{platform: default, install: [a]}]\n", "string or an app mapping"},
 		{"duplicate app field", "platforms: [{platform: default, install: {repo: a/b, repo: c/d}}]\n", "already defined"},
+		{"non-bool prerelease", "platforms: [{platform: default, install: {repo: a/b, prerelease: yes-ish}}]\n", "prerelease must be a boolean"},
+		{"numeric prerelease", "platforms: [{platform: default, install: {repo: a/b, prerelease: 1}}]\n", "prerelease must be a boolean"},
 	}
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {

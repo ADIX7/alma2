@@ -20,15 +20,16 @@ type InstallSpec struct {
 // field is unset in this section and inherits the value merged from less
 // specific sections.
 type AppInstall struct {
-	Repo     string
-	Asset    string
-	Binaries []string
-	Strip    *int
-	Dir      *string
-	Version  string
+	Repo       string
+	Asset      string
+	Binaries   []string
+	Strip      *int
+	Dir        *string
+	Version    string
+	Prerelease *bool
 }
 
-var appInstallFields = []string{"repo", "asset", "binaries", "strip", "dir", "version"}
+var appInstallFields = []string{"repo", "asset", "binaries", "strip", "dir", "version", "prerelease"}
 
 // UnmarshalYAML accepts the scalar shell form or the app mapping form.
 // Node-level types are already validated by validatePlatformTypes before
@@ -86,6 +87,12 @@ func (s *InstallSpec) UnmarshalYAML(node *yaml.Node) error {
 					return fmt.Errorf("install binaries: %w", err)
 				}
 				app.Binaries = names
+			case "prerelease":
+				var enabled bool
+				if err := value.Decode(&enabled); err != nil {
+					return fmt.Errorf("install prerelease: %w", err)
+				}
+				app.Prerelease = &enabled
 			default:
 				return fmt.Errorf("install field %s not found", key.Value)
 			}
@@ -130,6 +137,10 @@ func validateInstallNode(value *yaml.Node) error {
 				if entry.Kind != yaml.ScalarNode || entry.Tag != "!!str" {
 					return fmt.Errorf("install binaries entries must be strings")
 				}
+			}
+		case "prerelease":
+			if item.Kind != yaml.ScalarNode || item.Tag != "!!bool" {
+				return fmt.Errorf("prerelease must be a boolean")
 			}
 		default:
 			return fmt.Errorf("install field %s not found", key.Value)
@@ -200,6 +211,10 @@ func mergeAppInstall(dst, src *AppInstall) *AppInstall {
 	}
 	if src.Version != "" {
 		dst.Version = src.Version
+	}
+	if src.Prerelease != nil {
+		enabled := *src.Prerelease
+		dst.Prerelease = &enabled
 	}
 	return dst
 }

@@ -2,6 +2,11 @@ name: Draft release
 
 on:
   workflow_dispatch:
+    inputs:
+      publish_latest:
+        description: "Also publish the floating 'latest' release so /releases/latest/download URLs resolve"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -40,6 +45,10 @@ jobs:
             test -s "dist/alma-$name"
           done
           test "$(find dist -maxdepth 1 -type f | wc -l)" -eq 7
+      - name: Checksums
+        run: |
+          cd dist
+          sha256sum alma-linux-386 alma-linux-amd64 alma-linux-arm alma-linux-arm64             alma-windows-386.exe alma-windows-amd64.exe alma-windows-arm64.exe > checksums.txt
       - name: Create draft release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -47,3 +56,32 @@ jobs:
         run: |
           tag="build-$(date -u +%Y%m%d)-${GITHUB_RUN_NUMBER}"
           gh release create "$tag" dist/* --draft --target "$GITHUB_SHA" --title "$tag" --generate-notes
+
+  # Optional second job: maintain a floating, non-prerelease "latest" release
+  # so bootstrap scripts can use /releases/latest/download/<asset> without a
+  # pinned tag. Opt-in per run so drafts keep their review workflow.
+  latest:
+    needs: release
+    if: github.event.inputs.publish_latest == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: alma-*
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        run: |
+          cd dist
+          sha256sum alma-linux-386 alma-linux-amd64 alma-linux-arm alma-linux-arm64             alma-windows-386.exe alma-windows-amd64.exe alma-windows-arm64.exe > checksums.txt
+      - name: Publish floating latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release delete latest --yes 2>/dev/null || true
+          gh api -X POST git/refs -f ref=refs/tags/latest -f sha="$GITHUB_SHA" 2>/dev/null || \
+            gh api -X PATCH git/refs/tags/latest -f sha="$GITHUB_SHA" -F force=true
+          gh release create latest dist/* --target "$GITHUB_SHA" --title latest

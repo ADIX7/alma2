@@ -176,3 +176,73 @@ func TestAppInstallChecksumTamperFails(t *testing.T) {
 		t.Fatalf("tampered binary installed: %v", err)
 	}
 }
+
+// TestAppInstallPrereleaseTracking verifies the opt-in prerelease flag: the
+// releases list endpoint (which includes pre-releases) replaces the 404-ing
+// latest endpoint, and update follows newly published pre-releases.
+func TestAppInstallPrereleaseTracking(t *testing.T) {
+	f := testutil.NewFixture(t)
+	var tags []string
+	mux := http.NewServeMux()
+	var server *httptest.Server
+	asset := tarGzTool("echo beta")
+	mux.HandleFunc("/repos/owner/pretarget/releases", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("per_page") != "100" || len(tags) == 0 {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		releases := make([]map[string]any, 0, len(tags))
+		for _, tag := range tags {
+			releases = append(releases, map[string]any{
+				"tag_name": tag,
+				"assets": []map[string]string{
+					{"name": "tool_linux_x86_64.tar.gz", "browser_download_url": server.URL + "/files/tool_linux_x86_64.tar.gz"},
+				},
+			})
+		}
+		json.NewEncoder(w).Encode(releases)
+	})
+	mux.HandleFunc("/repos/owner/pretarget/releases/latest", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound) // pre-releases are invisible here
+	})
+	mux.HandleFunc("/files/tool_linux_x86_64.tar.gz", func(w http.ResponseWriter, r *http.Request) {
+		w.Write(asset)
+	})
+	server = httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+
+	fixtureFile(t, f, "repository.yml", "config/alma/repository.yml")
+	f.WriteFile(t, "repository/pretarget/.alma.yml", `platforms:
+  - platform: default
+    install:
+      repo: owner/pretarget
+      asset: "*_linux_x86_64.tar.gz"
+      binaries: [tool]
+      strip: 1
+      prerelease: true
+`)
+	f.ExtraEnv = []string{"ALMA_GITHUB_API=" + server.URL}
+	binary := buildFixtureCLI(t, f)
+
+	tags = []string{"v2.0.0-beta.1", "v1.9.0"}
+	install := invoke(t, f, binary, "install", "fixtures", "pretarget")
+	if !strings.Contains(install, "Installed owner/pretarget v2.0.0-beta.1") {
+		t.Fatalf("install: %q", install)
+	}
+	installed := filepath.Join(f.Home, ".local", "bin", "tool")
+	if body, _ := os.ReadFile(installed); string(body) != "echo beta" {
+		t.Fatalf("installed body: %q", body)
+	}
+
+	// A newer pre-release becomes visible through the list endpoint.
+	asset = tarGzTool("echo beta2")
+	tags = []string{"v2.1.0-beta.1", "v2.0.0-beta.1", "v1.9.0"}
+	updated := invoke(t, f, binary, "update", "--all")
+	if !strings.Contains(updated, "updated v2.0.0-beta.1 -> v2.1.0-beta.1") {
+		t.Fatalf("update: %q", updated)
+	}
+	if body, _ := os.ReadFile(installed); string(body) != "echo beta2" {
+		t.Fatalf("updated body: %q", body)
+	}
+}

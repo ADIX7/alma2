@@ -35,8 +35,15 @@ func newServer(t *testing.T) *server {
 	t.Helper()
 	s := &server{assets: map[string][]byte{}, tag: "v1.2.3"}
 	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		s.requests = append(s.requests, r.URL.Path)
+		s.requests = append(s.requests, r.URL.RequestURI())
 		switch {
+		case r.URL.Path == "/repos/owner/prereleases/releases" && r.URL.Query().Get("per_page") == "100":
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, `[{"tag_name":"v2.0.0-beta.1","assets":[{"name":"tool.tar.gz","browser_download_url":"`+s.URL+`/files/tool.tar.gz"}]},{"tag_name":"v1.9.0","assets":[]}]`)
+		case r.URL.Path == "/repos/owner/prereleases/releases/latest":
+			w.WriteHeader(http.StatusNotFound)
+		case r.URL.Path == "/repos/owner/emptyrel/releases":
+			fmt.Fprint(w, "[]")
 		case strings.HasSuffix(r.URL.Path, "/releases/tags/v1.0.0"):
 			previous := s.tag
 			s.tag = "v1.0.0"
@@ -315,18 +322,72 @@ func TestResolveVersionPinnedAndLatest(t *testing.T) {
 	}
 }
 
+func TestPrereleaseResolution(t *testing.T) {
+	s := newServer(t)
+	s.assets["tool.tar.gz"] = tarGz(t, map[string][]byte{"tool": []byte("beta")})
+	yes, no := true, false
+
+	// Latest without the flag must not see pre-releases.
+	if _, err := FetchRelease(context.Background(), s.Client(), s.URL, "owner/prereleases", "", "", false); err == nil || !contains(err.Error(), "no release latest found") {
+		t.Fatalf("latest without prerelease should 404: %v", err)
+	}
+
+	// With the flag the newest listed release wins, even a pre-release.
+	release, err := FetchRelease(context.Background(), s.Client(), s.URL, "owner/prereleases", "", "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if release.TagName != "v2.0.0-beta.1" || len(release.Assets) != 1 {
+		t.Fatalf("prerelease selection: %+v", release)
+	}
+
+	dir := mustDir(t)
+	spec := config.AppInstall{Repo: "owner/prereleases", Asset: "tool.tar.gz", Binaries: []string{"tool"}, Dir: strPtr(filepath.ToSlash(dir)), Prerelease: &yes}
+	result, err := Install(context.Background(), spec, s.options(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Version != "v2.0.0-beta.1" {
+		t.Fatalf("install prerelease version: %+v", result)
+	}
+	if !contains(strings.Join(s.requests, " "), "/repos/owner/prereleases/releases?per_page=100") {
+		t.Fatalf("prerelease must use the releases list endpoint: %v", s.requests)
+	}
+
+	// A pinned tag ignores the flag and keeps the tags endpoint.
+	s.requests = nil
+	if _, err := FetchRelease(context.Background(), s.Client(), s.URL, "owner/prereleases", "v1.0.0", "", true); err != nil {
+		t.Fatal(err)
+	}
+	if !contains(strings.Join(s.requests, " "), "/releases/tags/v1.0.0") || contains(strings.Join(s.requests, " "), "per_page") {
+		t.Fatalf("pinned tag must use the tags endpoint: %v", s.requests)
+	}
+
+	// An empty listing is a clear error.
+	if _, err := FetchRelease(context.Background(), s.Client(), s.URL, "owner/emptyrel", "", "", true); err == nil || !contains(err.Error(), "no release found for owner/emptyrel") {
+		t.Fatalf("empty listing: %v", err)
+	}
+
+	// Explicit false matches the default behavior.
+	specFalse := spec
+	specFalse.Prerelease = &no
+	if _, err := ResolveVersion(context.Background(), specFalse, s.options("")); err == nil {
+		t.Fatal("prerelease false must not see the pre-release")
+	}
+}
+
 func TestFetchReleaseErrorsAndToken(t *testing.T) {
 	s := newServer(t)
-	if _, err := FetchRelease(context.Background(), s.Client(), s.URL, "owner/missing", "", ""); err == nil || !contains(err.Error(), "no release latest found") {
+	if _, err := FetchRelease(context.Background(), s.Client(), s.URL, "owner/missing", "", "", false); err == nil || !contains(err.Error(), "no release latest found") {
 		t.Fatalf("404 error: %v", err)
 	}
-	if _, err := FetchRelease(context.Background(), s.Client(), s.URL, "owner/bad", "", ""); err == nil || !contains(err.Error(), "invalid JSON") {
+	if _, err := FetchRelease(context.Background(), s.Client(), s.URL, "owner/bad", "", "", false); err == nil || !contains(err.Error(), "invalid JSON") {
 		t.Fatalf("json error: %v", err)
 	}
-	if _, err := FetchRelease(context.Background(), s.Client(), s.URL, "owner/noauth", "", ""); err == nil || !contains(err.Error(), "403") {
+	if _, err := FetchRelease(context.Background(), s.Client(), s.URL, "owner/noauth", "", "", false); err == nil || !contains(err.Error(), "403") {
 		t.Fatalf("missing token should fail: %v", err)
 	}
-	if _, err := FetchRelease(context.Background(), s.Client(), s.URL, "owner/noauth", "", "secret"); err != nil {
+	if _, err := FetchRelease(context.Background(), s.Client(), s.URL, "owner/noauth", "", "secret", false); err != nil {
 		t.Fatalf("token auth: %v", err)
 	}
 }

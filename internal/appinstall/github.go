@@ -5,6 +5,7 @@ package appinstall
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -44,49 +45,77 @@ type releaseResponse struct {
 }
 
 // FetchRelease retrieves the latest release, or the named tag when version is
-// set to something other than latest. A GitHub token is optional and only
-// raises rate limits.
-func FetchRelease(ctx context.Context, client HTTP, apiBase, repo, version, token string) (Release, error) {
+// set to something other than latest. GitHub excludes pre-releases from the
+// latest endpoint; prerelease switches to the releases list so the newest
+// release of any kind is selected. A GitHub token is optional and only raises
+// rate limits.
+func FetchRelease(ctx context.Context, client HTTP, apiBase, repo, version, token string, prerelease bool) (Release, error) {
 	if client == nil {
 		client = &http.Client{}
 	}
 	if apiBase == "" {
 		apiBase = DefaultAPIBase
 	}
-	endpoint := "latest"
-	if version != "" && !strings.EqualFold(version, "latest") {
-		endpoint = "tags/" + url.PathEscape(version)
-	}
-	requestURL := strings.TrimRight(apiBase, "/") + "/repos/" + repo + "/releases/" + endpoint
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, requestURL, nil)
+	requestURL, list, err := releaseURL(apiBase, repo, version, prerelease)
 	if err != nil {
-		return Release{}, fmt.Errorf("invalid GitHub release URL: %w", err)
+		return Release{}, err
 	}
-	request.Header.Set("Accept", "application/vnd.github+json")
-	if token != "" {
-		request.Header.Set("Authorization", "Bearer "+token)
+	if list {
+		return fetchReleaseList(ctx, client, requestURL, repo, token)
 	}
-	response, err := client.Do(request)
+	response, err := getJSON(ctx, client, requestURL, token)
 	if err != nil {
+		if errors.Is(err, errNotFound) {
+			return Release{}, fmt.Errorf("no release %s found for %s", versionOrLatest(version), repo)
+		}
 		return Release{}, fmt.Errorf("GitHub release lookup for %s: %w", repo, err)
 	}
 	defer closeResponse(response)
-	if response.StatusCode == http.StatusNotFound {
-		return Release{}, fmt.Errorf("no release %s found for %s", versionOrLatest(version), repo)
-	}
-	if response.StatusCode != http.StatusOK {
-		return Release{}, fmt.Errorf("GitHub release lookup for %s: unexpected status %s", repo, response.Status)
-	}
 	var payload releaseResponse
 	if err := json.NewDecoder(io.LimitReader(response.Body, maxDownloadSize)).Decode(&payload); err != nil {
 		return Release{}, fmt.Errorf("GitHub release lookup for %s: invalid JSON: %w", repo, err)
 	}
-	release := Release{TagName: payload.TagName}
-	for _, asset := range payload.Assets {
-		release.Assets = append(release.Assets, Asset{Name: asset.Name, DownloadURL: asset.BrowserDownloadURL})
-	}
-	return release, nil
+	return toRelease(payload), nil
 }
+
+// releaseURL picks the endpoint for a release lookup; list is true when the
+// pre-release-aware releases listing is required.
+func releaseURL(apiBase, repo, version string, prerelease bool) (string, bool, error) {
+	base := strings.TrimRight(apiBase, "/")
+	if version != "" && !strings.EqualFold(version, "latest") {
+		return base + "/repos/" + repo + "/releases/tags/" + url.PathEscape(version), false, nil
+	}
+	if prerelease {
+		return base + "/repos/" + repo + "/releases?per_page=100", true, nil
+	}
+	return base + "/repos/" + repo + "/releases/latest", false, nil
+}
+
+// fetchReleaseList selects the newest listed release, which GitHub returns
+// newest-created first and which includes pre-releases.
+func fetchReleaseList(ctx context.Context, client HTTP, requestURL, repo, token string) (Release, error) {
+	response, err := getJSON(ctx, client, requestURL, token)
+	if err != nil {
+		if errors.Is(err, errNotFound) {
+			return Release{}, fmt.Errorf("no release found for %s", repo)
+		}
+		return Release{}, fmt.Errorf("GitHub release lookup for %s: %w", repo, err)
+	}
+	defer closeResponse(response)
+	var payloads []releaseResponse
+	if err := json.NewDecoder(io.LimitReader(response.Body, maxDownloadSize)).Decode(&payloads); err != nil {
+		return Release{}, fmt.Errorf("GitHub release listing for %s: invalid JSON: %w", repo, err)
+	}
+	for _, payload := range payloads {
+		if payload.TagName == "" {
+			continue
+		}
+		return toRelease(payload), nil
+	}
+	return Release{}, fmt.Errorf("no release found for %s", repo)
+}
+
+var errNotFound = errors.New("not found")
 
 func versionOrLatest(version string) string {
 	if version == "" || strings.EqualFold(version, "latest") {
@@ -95,7 +124,38 @@ func versionOrLatest(version string) string {
 	return version
 }
 
-// download retrieves one asset body into memory with a size bound.
+func getJSON(ctx context.Context, client HTTP, requestURL, token string) (*http.Response, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, requestURL, nil)
+	if err != nil {
+		return nil, fmt.Errorf("invalid GitHub release URL: %w", err)
+	}
+	request.Header.Set("Accept", "application/vnd.github+json")
+	if token != "" {
+		request.Header.Set("Authorization", "Bearer "+token)
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		return nil, fmt.Errorf("GitHub API request failed: %w", err)
+	}
+	if response.StatusCode == http.StatusNotFound {
+		closeResponse(response)
+		return nil, errNotFound
+	}
+	if response.StatusCode != http.StatusOK {
+		defer closeResponse(response)
+		return nil, fmt.Errorf("GitHub API returned unexpected status %s", response.Status)
+	}
+	return response, nil
+}
+
+func toRelease(payload releaseResponse) Release {
+	release := Release{TagName: payload.TagName}
+	for _, asset := range payload.Assets {
+		release.Assets = append(release.Assets, Asset{Name: asset.Name, DownloadURL: asset.BrowserDownloadURL})
+	}
+	return release
+}
+
 func download(ctx context.Context, client HTTP, asset Asset) ([]byte, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, asset.DownloadURL, nil)
 	if err != nil {

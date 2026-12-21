@@ -45,7 +45,7 @@ func ResolveVersion(ctx context.Context, spec config.AppInstall, opts Options) (
 	if err := config.ValidateAppInstall(spec); err != nil {
 		return "", err
 	}
-	release, err := FetchRelease(ctx, opts.HTTP, opts.APIBase, spec.Repo, spec.Version, opts.Token)
+	release, err := FetchRelease(ctx, opts.HTTP, opts.APIBase, spec.Repo, spec.Version, opts.Token, boolOr(spec.Prerelease))
 	if err != nil {
 		return "", err
 	}
@@ -67,7 +67,7 @@ func Install(ctx context.Context, spec config.AppInstall, opts Options) (Result,
 	if client == nil {
 		client = &http.Client{}
 	}
-	release, err := FetchRelease(ctx, client, opts.APIBase, spec.Repo, spec.Version, opts.Token)
+	release, err := FetchRelease(ctx, client, opts.APIBase, spec.Repo, spec.Version, opts.Token, boolOr(spec.Prerelease))
 	if err != nil {
 		return Result{}, err
 	}
@@ -257,6 +257,16 @@ func writeBinary(dest string, data []byte) error {
 	if err := temporary.Close(); err != nil {
 		return fmt.Errorf("write %s: %w", dest, err)
 	}
+	aside := dest + ".old"
+	if _, err := os.Stat(dest); err == nil && runtime.GOOS == "windows" {
+		// A running executable cannot be deleted on Windows, but it can be
+		// renamed; alma can therefore replace itself. The stale copy is
+		// removed when it is no longer locked.
+		os.Remove(aside)
+		if err := os.Rename(dest, aside); err != nil {
+			return fmt.Errorf("set aside %s: %w", dest, err)
+		}
+	}
 	if err := os.Rename(temporary.Name(), dest); err != nil {
 		// Windows cannot rename over an existing file.
 		if removeErr := os.Remove(dest); removeErr != nil {
@@ -266,6 +276,7 @@ func writeBinary(dest string, data []byte) error {
 			return fmt.Errorf("replace %s: %w", dest, err)
 		}
 	}
+	os.Remove(aside)
 	return nil
 }
 
@@ -281,6 +292,10 @@ func expandHome(dir, home string) (string, error) {
 		return "", fmt.Errorf("install dir must be absolute or start with ~/: %q", dir)
 	}
 	return filepath.FromSlash(dir), nil
+}
+
+func boolOr(value *bool) bool {
+	return value != nil && *value
 }
 
 func valueOr(value *string, fallback string) string {

@@ -132,6 +132,7 @@ platforms:
       dir: ~/.local/bin             # default: ~/.local/bin
       binaries: [lazygit]           # archive members to install
       strip: 1                      # leading path components to drop
+      prerelease: false             # opt in to pre-release selection (see below)
   - platform: linux-x64
     install:
       asset: "lazygit_*_linux_x86_64.tar.gz"  # glob over release asset names
@@ -162,6 +163,29 @@ dry run is read-only. Set `GITHUB_TOKEN` to raise GitHub API rate limits, and
 `ALMA_GITHUB_API` to point the resolver at another API base (tests only).
 Raw shell `install:` commands are not tracked, so `update` never touches
 them.
+
+GitHub's `latest` endpoint hides pre-releases. `prerelease: true` opts a
+mapping into the releases listing instead, so `alma install`/`update`
+follow the newest release of any kind — useful for projects (including
+alma itself) whose builds are published as pre-releases. A pinned
+`version:` always uses the tag endpoint and is unaffected. Releases
+published by alma2's own workflow ship a `checksums.txt`, so alma
+self-installs are SHA-256 verified; on Windows an in-place self-update
+renames the running binary aside before replacing it.
+
+```yaml
+# alma can update itself:
+install:
+  repo: ADIX7/alma2
+  asset: alma-linux-amd64
+  binaries: [alma]        # install as alma, not alma2
+  prerelease: true        # alma2 builds are pre-releases
+```
+
+The **Draft release** workflow always attaches `checksums.txt`. Running
+it with the `publish_latest` input additionally (re)creates a floating,
+non-prerelease `latest` release at the same commit, so fresh machines can
+fetch `releases/latest/download/<asset>` without a pinned tag.
 
 A dry run shows candidates and existing-target conflicts without making
 links, target directories, app-data, or history. Real linking preserves
