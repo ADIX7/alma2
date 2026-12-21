@@ -82,6 +82,6 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           gh release delete latest --yes 2>/dev/null || true
-          gh api -X POST git/refs -f ref=refs/tags/latest -f sha="$GITHUB_SHA" 2>/dev/null || \
-            gh api -X PATCH git/refs/tags/latest -f sha="$GITHUB_SHA" -F force=true
+          gh api -X POST "repos/${{ github.repository }}/git/refs" -f ref=refs/tags/latest -f sha="$GITHUB_SHA" 2>/dev/null || \
+            gh api -X PATCH "repos/${{ github.repository }}/git/refs/tags/latest" -f sha="$GITHUB_SHA" -F force=true
           gh release create latest dist/* --target "$GITHUB_SHA" --title latest

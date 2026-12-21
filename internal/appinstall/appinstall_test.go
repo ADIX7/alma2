@@ -25,10 +25,11 @@ import (
 // assets before each call.
 type server struct {
 	*httptest.Server
-	assets   map[string][]byte
-	checksum []byte // optional checksums.txt body
-	tag      string
-	requests []string
+	assets     map[string][]byte
+	checksum   []byte // optional checksums.txt body
+	tag        string
+	requests   []string
+	draftFirst bool // list endpoint leads with a draft release
 }
 
 func newServer(t *testing.T) *server {
@@ -39,6 +40,10 @@ func newServer(t *testing.T) *server {
 		switch {
 		case r.URL.Path == "/repos/owner/prereleases/releases" && r.URL.Query().Get("per_page") == "100":
 			w.Header().Set("Content-Type", "application/json")
+			if s.draftFirst {
+				fmt.Fprint(w, `[{"tag_name":"v3.0.0-draft","draft":true,"assets":[]},{"tag_name":"v2.0.0-beta.1","assets":[{"name":"tool.tar.gz","browser_download_url":"`+s.URL+`/files/tool.tar.gz"}]}]`)
+				return
+			}
 			fmt.Fprint(w, `[{"tag_name":"v2.0.0-beta.1","assets":[{"name":"tool.tar.gz","browser_download_url":"`+s.URL+`/files/tool.tar.gz"}]},{"tag_name":"v1.9.0","assets":[]}]`)
 		case r.URL.Path == "/repos/owner/prereleases/releases/latest":
 			w.WriteHeader(http.StatusNotFound)
@@ -373,6 +378,19 @@ func TestPrereleaseResolution(t *testing.T) {
 	specFalse.Prerelease = &no
 	if _, err := ResolveVersion(context.Background(), specFalse, s.options("")); err == nil {
 		t.Fatal("prerelease false must not see the pre-release")
+	}
+}
+
+func TestPrereleaseSkipsDrafts(t *testing.T) {
+	s := newServer(t)
+	s.assets["tool.tar.gz"] = tarGz(t, map[string][]byte{"tool": []byte("x")})
+	s.draftFirst = true
+	release, err := FetchRelease(context.Background(), s.Client(), s.URL, "owner/prereleases", "", "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if release.TagName != "v2.0.0-beta.1" {
+		t.Fatalf("draft leaked into selection: %+v", release)
 	}
 }
 

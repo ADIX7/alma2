@@ -38,6 +38,7 @@ type Release struct {
 
 type releaseResponse struct {
 	TagName string `json:"tag_name"`
+	Draft   bool   `json:"draft"`
 	Assets  []struct {
 		Name               string `json:"name"`
 		BrowserDownloadURL string `json:"browser_download_url"`
@@ -75,6 +76,11 @@ func FetchRelease(ctx context.Context, client HTTP, apiBase, repo, version, toke
 	if err := json.NewDecoder(io.LimitReader(response.Body, maxDownloadSize)).Decode(&payload); err != nil {
 		return Release{}, fmt.Errorf("GitHub release lookup for %s: invalid JSON: %w", repo, err)
 	}
+	if payload.Draft {
+		// An authorized token can see draft releases; they are unpublished
+		// work in progress and their assets are not downloadable anonymously.
+		return Release{}, fmt.Errorf("no release %s found for %s", versionOrLatest(version), repo)
+	}
 	return toRelease(payload), nil
 }
 
@@ -107,7 +113,7 @@ func fetchReleaseList(ctx context.Context, client HTTP, requestURL, repo, token 
 		return Release{}, fmt.Errorf("GitHub release listing for %s: invalid JSON: %w", repo, err)
 	}
 	for _, payload := range payloads {
-		if payload.TagName == "" {
+		if payload.TagName == "" || payload.Draft {
 			continue
 		}
 		return toRelease(payload), nil
