@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -159,7 +160,8 @@ func TestPlanRejectsDestinationsThatOverlapModuleSource(t *testing.T) {
 		if err == nil || candidates != nil || !strings.Contains(err.Error(), "overlaps module source") {
 			t.Fatalf("%s: destination %q accepted: %+v, %v", tc.name, tc.target, candidates, err)
 		}
-		if !strings.Contains(err.Error(), tc.target) || !strings.Contains(err.Error(), root) {
+		// The planner quotes paths, so Windows backslashes appear escaped.
+		if !strings.Contains(err.Error(), strconv.Quote(tc.target)) || !strings.Contains(err.Error(), strconv.Quote(root)) {
 			t.Fatalf("%s: overlap error lacks paths: %v", tc.name, err)
 		}
 	}
