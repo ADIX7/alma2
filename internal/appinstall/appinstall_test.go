@@ -144,7 +144,7 @@ func TestInstallTarGzWithChecksums(t *testing.T) {
 	s.assets["tool_1.2.3_linux_x86_64.tar.gz"] = archive
 	s.checksum = []byte(checksumLine("tool_1.2.3_linux_x86_64.tar.gz", archive))
 	dir := mustDir(t)
-	spec := config.AppInstall{Repo: "owner/tool", Asset: "*linux_x86_64.tar.gz", Binaries: []string{"tool"}, Strip: intPtr(1), Dir: strPtr(dir)}
+	spec := config.AppInstall{Repo: "owner/tool", Asset: "*linux_x86_64.tar.gz", Binaries: []string{"tool"}, Strip: intPtr(1), Dir: strPtr(filepath.ToSlash(dir))}
 	result, err := Install(context.Background(), spec, s.options("/unused-home"))
 	if err != nil {
 		t.Fatal(err)
@@ -177,7 +177,7 @@ func TestInstallReplacesExistingBinary(t *testing.T) {
 	os.WriteFile(dest, []byte("old"), 0o644)
 	archive := tarGz(t, map[string][]byte{"tool": []byte("new")})
 	s.assets["tool.tar.gz"] = archive
-	spec := config.AppInstall{Repo: "owner/tool", Binaries: []string{"tool"}, Dir: strPtr(dir)}
+	spec := config.AppInstall{Repo: "owner/tool", Binaries: []string{"tool"}, Dir: strPtr(filepath.ToSlash(dir))}
 	if _, err := Install(context.Background(), spec, s.options("")); err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +191,7 @@ func TestInstallRawBinaryDefaultsToRepoName(t *testing.T) {
 	s := newServer(t)
 	s.assets["posh-linux-amd64"] = []byte("binary")
 	dir := mustDir(t)
-	spec := config.AppInstall{Repo: "owner/oh-my-posh", Asset: "posh-linux-amd64", Dir: strPtr(dir)}
+	spec := config.AppInstall{Repo: "owner/oh-my-posh", Asset: "posh-linux-amd64", Dir: strPtr(filepath.ToSlash(dir))}
 	result, err := Install(context.Background(), spec, s.options(""))
 	if err != nil {
 		t.Fatal(err)
@@ -214,7 +214,7 @@ func TestInstallChecksumFailure(t *testing.T) {
 			s := newServer(t)
 			s.assets["tool.tar.gz"] = tarGz(t, map[string][]byte{"tool": []byte("x")})
 			s.checksum = []byte(tt.checksum)
-			spec := config.AppInstall{Repo: "owner/tool", Binaries: []string{"tool"}, Dir: strPtr(mustDir(t))}
+			spec := config.AppInstall{Repo: "owner/tool", Binaries: []string{"tool"}, Dir: strPtr(filepath.ToSlash(mustDir(t)))}
 			_, err := Install(context.Background(), spec, s.options(""))
 			if err == nil || !contains(err.Error(), tt.message) {
 				t.Fatalf("error = %v; want %q", err, tt.message)
@@ -239,7 +239,7 @@ func TestInstallAssetSelectionErrors(t *testing.T) {
 		s := newServer(t)
 		s.assets["tool_linux.tar.gz"] = []byte("a")
 		s.assets["tool_windows.zip"] = []byte("b")
-		spec := config.AppInstall{Repo: "owner/tool", Binaries: []string{"tool"}, Dir: strPtr(mustDir(t))}
+		spec := config.AppInstall{Repo: "owner/tool", Binaries: []string{"tool"}, Dir: strPtr(filepath.ToSlash(mustDir(t)))}
 		_, err := Install(context.Background(), spec, s.options(""))
 		if err == nil || !contains(err.Error(), "ambiguous") {
 			t.Fatalf("error = %v", err)
@@ -248,7 +248,7 @@ func TestInstallAssetSelectionErrors(t *testing.T) {
 	t.Run("no match", func(t *testing.T) {
 		s := newServer(t)
 		s.assets["tool_linux.tar.gz"] = []byte("a")
-		spec := config.AppInstall{Repo: "owner/tool", Asset: "*windows*", Binaries: []string{"tool"}, Dir: strPtr(mustDir(t))}
+		spec := config.AppInstall{Repo: "owner/tool", Asset: "*windows*", Binaries: []string{"tool"}, Dir: strPtr(filepath.ToSlash(mustDir(t)))}
 		_, err := Install(context.Background(), spec, s.options(""))
 		if err == nil || !contains(err.Error(), "no release asset matches") {
 			t.Fatalf("error = %v", err)
@@ -257,7 +257,7 @@ func TestInstallAssetSelectionErrors(t *testing.T) {
 	t.Run("archive needs binaries", func(t *testing.T) {
 		s := newServer(t)
 		s.assets["tool.tar.gz"] = tarGz(t, map[string][]byte{"tool": []byte("x")})
-		spec := config.AppInstall{Repo: "owner/tool", Dir: strPtr(mustDir(t))}
+		spec := config.AppInstall{Repo: "owner/tool", Dir: strPtr(filepath.ToSlash(mustDir(t)))}
 		_, err := Install(context.Background(), spec, s.options(""))
 		if err == nil || !contains(err.Error(), "binaries are required") {
 			t.Fatalf("error = %v", err)
@@ -266,7 +266,7 @@ func TestInstallAssetSelectionErrors(t *testing.T) {
 	t.Run("unsupported format", func(t *testing.T) {
 		s := newServer(t)
 		s.assets["tool.tar.zst"] = []byte("x")
-		spec := config.AppInstall{Repo: "owner/tool", Binaries: []string{"tool"}, Dir: strPtr(mustDir(t))}
+		spec := config.AppInstall{Repo: "owner/tool", Binaries: []string{"tool"}, Dir: strPtr(filepath.ToSlash(mustDir(t)))}
 		_, err := Install(context.Background(), spec, s.options(""))
 		if err == nil || !contains(err.Error(), "unsupported") {
 			t.Fatalf("error = %v", err)
@@ -275,7 +275,7 @@ func TestInstallAssetSelectionErrors(t *testing.T) {
 	t.Run("missing member", func(t *testing.T) {
 		s := newServer(t)
 		s.assets["tool.tar.gz"] = tarGz(t, map[string][]byte{"other": []byte("x")})
-		spec := config.AppInstall{Repo: "owner/tool", Binaries: []string{"tool"}, Dir: strPtr(mustDir(t))}
+		spec := config.AppInstall{Repo: "owner/tool", Binaries: []string{"tool"}, Dir: strPtr(filepath.ToSlash(mustDir(t)))}
 		_, err := Install(context.Background(), spec, s.options(""))
 		if err == nil || !contains(err.Error(), "contains no tool") {
 			t.Fatalf("error = %v", err)
@@ -287,7 +287,7 @@ func TestInstallZipAndStrip(t *testing.T) {
 	s := newServer(t)
 	s.assets["tool.zip"] = zipFile(t, map[string][]byte{"tool-1.2.3/bin/tool": []byte("zipbin"), "tool-1.2.3/LICENSE": []byte("lic")})
 	dir := mustDir(t)
-	spec := config.AppInstall{Repo: "owner/tool", Binaries: []string{"tool"}, Strip: intPtr(2), Dir: strPtr(dir)}
+	spec := config.AppInstall{Repo: "owner/tool", Binaries: []string{"tool"}, Strip: intPtr(2), Dir: strPtr(filepath.ToSlash(dir))}
 	result, err := Install(context.Background(), spec, s.options(""))
 	if err != nil {
 		t.Fatal(err)

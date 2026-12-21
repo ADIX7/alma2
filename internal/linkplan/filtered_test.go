@@ -154,7 +154,7 @@ func TestPlanRejectsDestinationsThatOverlapModuleSource(t *testing.T) {
 		{"a directory containing the module", f.Repository},
 		{"an ancestor of the module", f.Root},
 	} {
-		settings := config.Settings{Available: true, Links: []config.Link{{Source: "file", Target: tc.target}}}
+		settings := config.Settings{Available: true, Links: []config.Link{{Source: "file", Target: filepath.ToSlash(tc.target)}}}
 		candidates, err := Plan(root, f.Target, settings, paths)
 		if err == nil || candidates != nil || !strings.Contains(err.Error(), "overlaps module source") {
 			t.Fatalf("%s: destination %q accepted: %+v, %v", tc.name, tc.target, candidates, err)
@@ -164,7 +164,7 @@ func TestPlanRejectsDestinationsThatOverlapModuleSource(t *testing.T) {
 		}
 	}
 	for _, target := range []string{filepath.Join(f.Repository, "mod-extra"), filepath.Join(f.Target, "mod"), f.Target} {
-		settings := config.Settings{Available: true, Links: []config.Link{{Source: "file", Target: target}}}
+		settings := config.Settings{Available: true, Links: []config.Link{{Source: "file", Target: filepath.ToSlash(target)}}}
 		got, err := Plan(root, f.Target, settings, paths)
 		if err != nil {
 			t.Fatalf("unrelated destination %q rejected: %v", target, err)

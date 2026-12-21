@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -90,8 +91,11 @@ func TestAppInstallUpdateLifecycle(t *testing.T) {
 		t.Fatalf("installed binary %q, %v", body, err)
 	}
 	info, err := os.Stat(installed)
-	if err != nil || info.Mode().Perm() != 0o755 {
-		t.Fatalf("mode: %v, %v", info, err)
+	if err != nil {
+		t.Fatalf("stat: %v", err)
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o755 {
+		t.Fatalf("mode: %v", info)
 	}
 
 	// Ledger round-trips through update as up-to-date.
