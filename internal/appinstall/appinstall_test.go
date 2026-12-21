@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"runtime"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -157,8 +158,11 @@ func TestInstallTarGzWithChecksums(t *testing.T) {
 		t.Fatalf("installed body %q, %v", body, err)
 	}
 	info, err := os.Stat(result.Files[0].Path)
-	if err != nil || info.Mode().Perm() != 0o755 {
-		t.Fatalf("mode: %v, %v", info, err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o755 {
+		t.Fatalf("mode: %v", info)
 	}
 	if result.Files[0].Checksum != checksumHex(body) {
 		t.Fatalf("recorded checksum %s", result.Files[0].Checksum)
