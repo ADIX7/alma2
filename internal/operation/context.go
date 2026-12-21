@@ -76,7 +76,10 @@ func ResolveModule(dirs startup.Directories, paths pathresolve.Resolver, reposit
 	if err != nil {
 		return Module{}, err
 	}
-	settings := config.Select(configuration, identifier)
+	settings, err := config.Select(configuration, identifier)
+	if err != nil {
+		return Module{}, fmt.Errorf("module %q: %w", moduleName, err)
+	}
 	target := repo.TargetRoot
 	if settings.Target != nil {
 		target, err = paths.ResolveDestination(*settings.Target, target)

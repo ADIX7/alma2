@@ -72,6 +72,9 @@ Matching platform sections merge from least to most specific (`default`, then
 OS/distribution/architecture selectors); later equal-specificity sections win
 for scalars and mappings, while exclusions append. Optional fields include
 `target`, `install`, and `configure`. Paths in YAML use `/`, never `\`.
+`install` is either a trusted **shell string** or an **app mapping** that
+installs GitHub release binaries natively (see below); mixing the two forms
+across the matching platform sections of one module is a configuration error.
 `target: "~"` means the home directory; bare `target: ~` is YAML null and is
 rejected. `%DOCUMENTS%` expands to Documents; `%APPDATA%` expands only on
 Windows, to roaming application data. Unknown fields, malformed types, and
@@ -94,6 +97,9 @@ alma link fixtures mod -f     # same as --force; replaces existing file and link
 alma link fixtures mod --force-dirs  # also replaces directories, deleting their contents
 alma install fixtures mod     # ONLY when its trusted YAML command is intended
 alma configure fixtures mod   # ONLY when its trusted YAML command is intended
+alma update --all             # update every tracked app install for this platform
+alma update --all --dry-run   # show version drift without installing
+alma update fixtures mod      # update one tracked module's app install
 alma diag list                # diagnostic helper names
 ```
 
@@ -113,6 +119,49 @@ and trust the YAML first. They accept **single-line** commands, run
 non-interactively with `sh -c` on Linux or `pwsh -c` on Windows in the
 effective working directory, and propagate failure; other OSes do not have
 shell execution support. `unlink` is unsupported and deletes nothing.
+
+### GitHub release app installs
+
+`install:` may be a mapping instead of a shell command:
+
+```yaml
+platforms:
+  - platform: default
+    install:
+      repo: jesseduffield/lazygit   # required: owner/name
+      dir: ~/.local/bin             # default: ~/.local/bin
+      binaries: [lazygit]           # archive members to install
+      strip: 1                      # leading path components to drop
+  - platform: linux-x64
+    install:
+      asset: "lazygit_*_linux_x86_64.tar.gz"  # glob over release asset names
+  - platform: linux-alpine
+    install:
+      asset: "lazygit_*_linux-musl-x86_64.tar.gz"
+      version: v0.44.1              # pin a release tag (default: latest)
+```
+
+Fields merge across matching platform sections from least to most specific,
+so shared fields (`repo`, `dir`, `binaries`, `strip`) live under `default`
+while selectors override `asset` or `version`. `alma install fixtures mod`
+resolves the release, downloads the selected asset, verifies its SHA-256
+against the release's `checksums.txt` or `<asset>.sha256` when present (a
+missing or mismatched checksum fails the install; a release without any
+checksum asset installs with a warning), extracts the requested binaries
+from `.tar.gz`, `.tgz`, `.tar`, or `.zip` archives, and replaces each
+destination atomically with mode `0755`. A non-archive asset is installed as
+a single binary named after the repository. Supported archive formats are
+limited to those extensions; `.zst`, `.xz`, and similar are rejected.
+
+Each successful install is recorded under
+`<app-data>/alma/apps-v1/`. `alma update` refreshes only recorded installs
+whose platform matches the current one; `--all` visits every record,
+otherwise the command takes a repository and module. Version comparisons,
+`--dry-run` output, and updates use the same resolution as install, so a
+dry run is read-only. Set `GITHUB_TOKEN` to raise GitHub API rate limits, and
+`ALMA_GITHUB_API` to point the resolver at another API base (tests only).
+Raw shell `install:` commands are not tracked, so `update` never touches
+them.
 
 A dry run shows candidates and existing-target conflicts without making
 links, target directories, app-data, or history. Real linking preserves

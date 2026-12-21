@@ -82,7 +82,11 @@ func runInfo(inv Invocation, stdout io.Writer) int {
 			fmt.Fprintln(stdout, err)
 			return 1
 		}
-		settings := config.Select(module, platform.Current())
+		settings, err := config.Select(module, platform.Current())
+		if err != nil {
+			fmt.Fprintln(stdout, err)
+			return 1
+		}
 		if !settings.Available {
 			fmt.Fprintf(stdout, "%s  [Unavailable]\n", name)
 			continue

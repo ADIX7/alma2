@@ -19,6 +19,8 @@ import (
 // NewFixture registers removal of Root with testing.TB's cleanup mechanism.
 type Fixture struct {
 	Root, Home, ConfigBase, DataBase, Repository, Target, Work, Bin, Temp string
+	// ExtraEnv entries are appended to the sanitized CLI environment.
+	ExtraEnv []string
 }
 
 func NewFixture(t testing.TB) *Fixture {
@@ -108,6 +110,7 @@ func (f *Fixture) RunCLI(executable string, args ...string) (Result, error) {
 		"PATH=" + f.Bin,
 		"ALMA_TEST_FIXTURE_ROOT=" + f.Root,
 	}
+	cmd.Env = append(cmd.Env, f.ExtraEnv...)
 	// Windows process creation may need SystemRoot for system DLL lookup.
 	if runtime.GOOS == "windows" {
 		if systemRoot := os.Getenv("SystemRoot"); systemRoot != "" {

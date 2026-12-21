@@ -48,9 +48,14 @@ func runConfiguredCommand(inv Invocation, stdout io.Writer) int {
 		fmt.Fprintf(stdout, "No configuration is found for module '%s'.\n", inv.Module)
 		return 0
 	}
+	if inv.Command == "install" && module.Settings.Install != nil && module.Settings.Install.App != nil {
+		return runAppInstall(stdout, dirs, inv, module)
+	}
 	var command *string
 	if inv.Command == "install" {
-		command = module.Settings.Install
+		if module.Settings.Install != nil {
+			command = module.Settings.Install.Shell
+		}
 	} else {
 		command = module.Settings.Configure
 	}

@@ -35,7 +35,10 @@ func TestPlanConfiguredAndUnconfiguredPayloads(t *testing.T) {
 		f.WriteFile(t, "repository/fish/"+name, "fixture")
 	}
 	paths := pathresolve.Resolver{OS: "linux"}
-	unconfigured := config.Select(nil, "linux-x64")
+	unconfigured, err := config.Select(nil, "linux-x64")
+	if err != nil {
+		t.Fatal(err)
+	}
 	got, err := Plan(root, f.Target, unconfigured, paths)
 	want := []string{".alma.yaml", "README", "README.md", "README.txt", "nested/README.md", "nested/file"}
 	if runtime.GOOS != "windows" {
@@ -44,7 +47,10 @@ func TestPlanConfiguredAndUnconfiguredPayloads(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(relativeCandidates(got), want) {
 		t.Fatalf("unconfigured: %v, %v; want %v", relativeCandidates(got), err, want)
 	}
-	configured := config.Select(&config.Module{Platforms: []config.Platform{{Selector: "default"}}}, "linux-x64")
+	configured, err := config.Select(&config.Module{Platforms: []config.Platform{{Selector: "default"}}}, "linux-x64")
+	if err != nil {
+		t.Fatal(err)
+	}
 	got, err = Plan(root, f.Target, configured, paths)
 	want = []string{".alma.yaml", "nested/README.md", "nested/file"}
 	if runtime.GOOS != "windows" {
@@ -80,7 +86,10 @@ func TestPlanMergedExclusionsAndMappedDirectoryCaveat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	settings := config.Select(module, "linux-x64")
+	settings, err := config.Select(module, "linux-x64")
+	if err != nil {
+		t.Fatal(err)
+	}
 	got, err := Plan(root, f.Target, settings, pathresolve.Resolver{OS: "linux"})
 	want := []string{"README", "sub/keep", "tmp2/a", "whole"}
 	if err != nil || !reflect.DeepEqual(relativeCandidates(got), want) {

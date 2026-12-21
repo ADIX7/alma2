@@ -18,13 +18,13 @@ type Module struct {
 
 // Pointer fields retain omission versus an explicitly supplied value for S10.
 type Platform struct {
-	Selector      string   `yaml:"platform"`
-	Target        *string  `yaml:"target"`
-	Links         []Link   `yaml:"links"`
-	Exclude       []string `yaml:"exclude"`
-	ExcludeReadme *bool    `yaml:"excludeReadme"`
-	Install       *string  `yaml:"install"`
-	Configure     *string  `yaml:"configure"`
+	Selector      string       `yaml:"platform"`
+	Target        *string      `yaml:"target"`
+	Links         []Link       `yaml:"links"`
+	Exclude       []string     `yaml:"exclude"`
+	ExcludeReadme *bool        `yaml:"excludeReadme"`
+	Install       *InstallSpec `yaml:"install"`
+	Configure     *string      `yaml:"configure"`
 }
 
 type Link struct {
@@ -129,9 +129,13 @@ func validatePlatformTypes(section *yaml.Node) error {
 			return fmt.Errorf("platform field names must be strings")
 		}
 		switch key.Value {
-		case "platform", "target", "install", "configure":
+		case "platform", "target", "configure":
 			if value.Kind != yaml.ScalarNode || value.Tag != "!!str" {
 				return fmt.Errorf("%s must be a string", key.Value)
+			}
+		case "install":
+			if err := validateInstallNode(value); err != nil {
+				return err
 			}
 		case "excludeReadme":
 			if value.Kind != yaml.ScalarNode || value.Tag != "!!bool" {

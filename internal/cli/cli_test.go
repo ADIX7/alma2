@@ -40,6 +40,13 @@ func TestParse(t *testing.T) {
 		{"ls preserves flags", []string{"ls", "-h", "ignored"}, Invocation{Command: "ls", Repository: "-h"}, ""},
 		{"diag helper", []string{"diag", "--help", "ignored"}, Invocation{Command: "diag", Helper: "--help"}, ""},
 		{"unlink known", []string{"unlink"}, Invocation{Command: "unlink"}, ""},
+		{"update all", []string{"update", "--all"}, Invocation{Command: "update", All: true}, ""},
+		{"update all short", []string{"update", "-a"}, Invocation{Command: "update", All: true}, ""},
+		{"update all dry run", []string{"update", "--all", "-d"}, Invocation{Command: "update", All: true, DryRun: true}, ""},
+		{"update one", []string{"update", "dotfiles", "tool"}, Invocation{Command: "update", Repository: "dotfiles", Module: "tool"}, ""},
+		{"update all with module", []string{"update", "--all", "dotfiles", "tool"}, Invocation{}, "alma update --all does not accept repository or module arguments"},
+		{"update missing arguments", []string{"update"}, Invocation{}, "alma update requires --all or a repository and module"},
+		{"update one position", []string{"update", "tool"}, Invocation{}, "alma update requires --all or a repository and module"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -58,7 +65,7 @@ func TestParse(t *testing.T) {
 }
 
 func TestRun(t *testing.T) {
-	const help = "configure\ndiag\nhelp\ninfo\ninstall\nlink\nls\nreadme\nunlink\n"
+	const help = "configure\ndiag\nhelp\ninfo\ninstall\nlink\nls\nreadme\nunlink\nupdate\n"
 	for _, tt := range []struct {
 		name   string
 		args   []string

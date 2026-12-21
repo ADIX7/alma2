@@ -37,8 +37,11 @@ func TestSelectSpecificityAndOverrides(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := Select(module, "linux-fedora-x64")
-	if !got.Available || got.Target == nil || *got.Target != "arch" || got.Install == nil || *got.Install != "fedora-install" || got.Configure == nil || *got.Configure != "second-tie" || got.ExcludeReadme {
+	got, err := Select(module, "linux-fedora-x64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Available || got.Target == nil || *got.Target != "arch" || got.Install == nil || got.Install.Shell == nil || *got.Install.Shell != "fedora-install" || got.Configure == nil || *got.Configure != "second-tie" || got.ExcludeReadme {
 		t.Fatalf("scalar merge: %+v", got)
 	}
 	if !reflect.DeepEqual(got.Exclude, []string{"common", "linux-only", "fedora-only"}) {
@@ -62,16 +65,19 @@ func TestSelectApplicability(t *testing.T) {
 		{"no component boundary", "linux-f", "linux-fedora-x64", true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			got := Select(&Module{Platforms: []Platform{{Selector: tt.selector}}}, tt.identifier)
+			got, err := Select(&Module{Platforms: []Platform{{Selector: tt.selector}}}, tt.identifier)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if got.Available != tt.available || !got.ExcludeReadme {
 				t.Fatalf("select = %+v, want available=%v and README excluded", got, tt.available)
 			}
 		})
 	}
-	if got := Select(nil, "linux-x64"); !got.Available || got.ExcludeReadme {
+	if got, err := Select(nil, "linux-x64"); err != nil || !got.Available || got.ExcludeReadme {
 		t.Fatalf("unconfigured module = %+v", got)
 	}
-	if got := Select(&Module{}, "linux-x64"); got.Available || !got.ExcludeReadme {
+	if got, err := Select(&Module{}, "linux-x64"); err != nil || got.Available || !got.ExcludeReadme {
 		t.Fatalf("configured with no sections = %+v", got)
 	}
 }
@@ -83,7 +89,10 @@ func TestSelectEqualSpecificityAndExplicitFalse(t *testing.T) {
 		{Selector: "linux", Target: &first, ExcludeReadme: &falseValue},
 		{Selector: "LINUX", Target: &second},
 	}}
-	got := Select(module, "linux-x64")
+	got, err := Select(module, "linux-x64")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if got.Target == nil || *got.Target != "second" || got.ExcludeReadme {
 		t.Fatalf("declaration order/explicit false: %+v", got)
 	}

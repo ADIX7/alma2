@@ -23,7 +23,7 @@ func TestLoadModuleAndPresence(t *testing.T) {
 		t.Fatalf("module = %+v, %v", got, err)
 	}
 	first, second := got.Platforms[0], got.Platforms[1]
-	if first.Selector != "default" || first.Target != nil || first.ExcludeReadme != nil || len(first.Links) != 1 || first.Links[0].Source != "config/fish" || first.Links[0].Target != "%DOCUMENTS%/fish" || first.Install == nil || *first.Install != "echo foo: bar" {
+	if first.Selector != "default" || first.Target != nil || first.ExcludeReadme != nil || len(first.Links) != 1 || first.Links[0].Source != "config/fish" || first.Links[0].Target != "%DOCUMENTS%/fish" || first.Install == nil || first.Install.Shell == nil || *first.Install.Shell != "echo foo: bar" {
 		t.Fatalf("first section lost presence/values: %+v", first)
 	}
 	if second.Selector != "linux" || second.Target == nil || *second.Target != "~" || second.ExcludeReadme == nil || *second.ExcludeReadme || second.Configure == nil || !strings.Contains(*second.Configure, "\n") || len(second.Exclude) != 1 {

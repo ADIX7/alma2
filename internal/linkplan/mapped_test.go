@@ -69,7 +69,10 @@ func TestMappedLastSourceWinsAndYAMLMerge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	settings := config.Select(module, "linux-x64")
+	settings, err := config.Select(module, "linux-x64")
+	if err != nil {
+		t.Fatal(err)
+	}
 	links := append(settings.Links, config.Link{Source: "./file", Target: "last"})
 	got, err := Mapped(root, f.Target, links, pathresolve.Resolver{OS: "linux"})
 	if err != nil || len(got) != 2 || got[1].RelativeSource != "file" || got[1].Target != filepath.Join(f.Target, "last") {

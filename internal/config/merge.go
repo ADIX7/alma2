@@ -14,16 +14,18 @@ type Settings struct {
 	Links         []Link
 	Exclude       []string
 	ExcludeReadme bool
-	Install       *string
+	Install       *InstallSpec
 	Configure     *string
 }
 
 // Select merges matching sections from least to most specific. Equal-length
 // selectors retain YAML declaration order. Duplicate sources retain their
 // first position while their later mapping value replaces the earlier one.
-func Select(module *Module, identifier string) Settings {
+// Install app mappings merge per field; mixing the shell and app forms is a
+// configuration error.
+func Select(module *Module, identifier string) (Settings, error) {
 	if module == nil {
-		return Settings{Available: true}
+		return Settings{Available: true}, nil
 	}
 	settings := Settings{ExcludeReadme: true}
 	matching := make([]Platform, 0, len(module.Platforms))
@@ -33,7 +35,7 @@ func Select(module *Module, identifier string) Settings {
 		}
 	}
 	if len(matching) == 0 {
-		return settings
+		return settings, nil
 	}
 	settings.Available = true
 	sort.SliceStable(matching, func(i, j int) bool {
@@ -49,9 +51,6 @@ func Select(module *Module, identifier string) Settings {
 	for _, section := range matching {
 		if section.Target != nil {
 			settings.Target = section.Target
-		}
-		if section.Install != nil {
-			settings.Install = section.Install
 		}
 		if section.Configure != nil {
 			settings.Configure = section.Configure
@@ -69,5 +68,10 @@ func Select(module *Module, identifier string) Settings {
 			}
 		}
 	}
-	return settings
+	install, err := mergeInstall(matching)
+	if err != nil {
+		return Settings{}, err
+	}
+	settings.Install = install
+	return settings, nil
 }

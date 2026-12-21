@@ -11,12 +11,14 @@ import (
 var commands = map[string]bool{
 	"configure": true, "diag": true, "help": true, "info": true,
 	"install": true, "link": true, "ls": true, "readme": true, "unlink": true,
+	"update": true,
 }
 
 // Invocation contains the parsed arguments needed by future command handlers.
 type Invocation struct {
 	Command, Repository, Module, Helper string
 	DryRun, Force, ForceDirs, LinkHelp  bool
+	All                                 bool
 }
 
 // Parse selects a case-sensitive command. Only module commands and info discard
@@ -38,15 +40,19 @@ func Parse(args []string) (Invocation, error) {
 	inv := Invocation{Command: name}
 	positional := args[1:]
 	switch name {
-	case "link", "install", "configure", "readme", "info":
+	case "link", "install", "configure", "readme", "info", "update":
 		positional = make([]string, 0, len(args)-1)
 		for _, arg := range args[1:] {
 			if strings.HasPrefix(arg, "-") {
-				if name == "link" {
+				switch name {
+				case "link":
 					inv.DryRun = inv.DryRun || arg == "-d" || arg == "--dry-run"
 					inv.Force = inv.Force || arg == "-f" || arg == "--force"
 					inv.ForceDirs = inv.ForceDirs || arg == "--force-dirs"
 					inv.LinkHelp = inv.LinkHelp || arg == "--help"
+				case "update":
+					inv.DryRun = inv.DryRun || arg == "-d" || arg == "--dry-run"
+					inv.All = inv.All || arg == "-a" || arg == "--all"
 				}
 				continue
 			}
@@ -73,6 +79,16 @@ func Parse(args []string) (Invocation, error) {
 	case "ls":
 		if len(positional) > 0 {
 			inv.Repository = positional[0]
+		}
+	case "update":
+		if inv.All && len(positional) > 0 {
+			return Invocation{}, fmt.Errorf("alma update --all does not accept repository or module arguments")
+		}
+		if !inv.All {
+			if len(positional) != 2 {
+				return Invocation{}, fmt.Errorf("alma update requires --all or a repository and module")
+			}
+			inv.Repository, inv.Module = positional[0], positional[1]
 		}
 	case "diag":
 		if len(positional) > 0 {
@@ -108,6 +124,9 @@ func Run(args []string, stdout io.Writer) int {
 	}
 	if inv.Command == "diag" {
 		return runDiag(inv, stdout)
+	}
+	if inv.Command == "update" {
+		return runUpdate(inv, stdout)
 	}
 	if inv.Command == "unlink" {
 		fmt.Fprintln(stdout, "unlink is unsupported; no files were removed")
